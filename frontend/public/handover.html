@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>泄漏检测只读交班卡</title>
+    <style>
+      :root { color-scheme: light; --ink: #192e27; --muted: #50665e; --line: #cfdbd5; --brand: #175849; --warn-bg: #fdf3ec; --warn-line: #c2410c; --warn-ink: #7c2d12; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #f2f5f0; color: var(--ink); font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .page { max-width: 760px; margin: 0 auto; padding: 28px 18px 48px; }
+      .topnav { font-size: 13px; margin-bottom: 14px; }
+      .topnav a { color: var(--brand); text-decoration: none; }
+      .kicker { font-size: 12px; letter-spacing: .12em; color: var(--muted); margin: 0 0 6px; }
+      h1 { font-size: 26px; margin: 0 0 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .station-tag { font-size: 14px; font-weight: 700; color: #fff; background: var(--brand); border-radius: 999px; padding: 3px 12px; }
+      .readonly-note { margin: 0 0 18px; font-size: 13px; line-height: 1.7; color: var(--muted); }
+      .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; box-shadow: 0 10px 30px rgb(25 46 39 / 8%); }
+      .fields { margin: 0; display: grid; grid-template-columns: 132px 1fr; gap: 0; }
+      .field { display: contents; }
+      .field dt { padding: 12px 8px 12px 0; font-size: 13px; color: var(--muted); border-bottom: 1px solid #e6ede7; }
+      .field dd { margin: 0; padding: 12px 0; font-size: 15px; font-weight: 600; border-bottom: 1px solid #e6ede7; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; word-break: break-all; }
+      .status-chip { display: inline-block; border-radius: 999px; padding: 2px 12px; font-size: 13px; font-weight: 700; background: #e6ede7; color: #344e40; }
+      .status-chip[data-state="withdrawn"], .status-chip[data-state="missing"] { background: #fde2d4; color: var(--warn-ink); }
+      .btn { display: inline-block; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; text-decoration: none; }
+      .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+      .btn.small { padding: 3px 10px; font-size: 12px; }
+      .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+      .foot { margin: 14px 0 0; font-size: 12px; color: var(--muted); line-height: 1.7; }
+      .conflict { margin: 0 0 16px; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: 16px 18px; }
+      .conflict h2 { margin: 0 0 6px; font-size: 17px; }
+      .conflict p { margin: 6px 0; font-size: 14px; line-height: 1.7; }
+      .conflict .orig { font-size: 14px; }
+      .empty { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 34px 24px; text-align: center; }
+      .empty h2 { font-size: 19px; margin: 0 0 8px; }
+      .empty p { color: var(--muted); font-size: 14px; line-height: 1.7; margin: 0 0 18px; }
+      @media (max-width: 560px) { .fields { grid-template-columns: 96px 1fr; } .card { padding: 16px; } h1 { font-size: 22px; } }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <nav class="topnav"><a href="/">← 返回管线巡检台</a></nav>
+      <p class="kicker">管线巡检台 · 班组交接 · 有限复核摘录</p>
+      <h1>泄漏检测只读交班卡 <span class="station-tag" id="stationTag" data-testid="card-station">北站</span></h1>
+      <p class="readonly-note">本卡为接班人核对用的只读摘录，仅含本次公开的检测编号、方式、读数、时刻与确认状态；不包含台账原始记录里的内部备注、人员信息或其他站点数据。卡片不能确认或撤回原检测，也不会把展示内容写回完整台账。</p>
+
+      <section class="conflict" id="conflict" data-testid="card-conflict" role="alert" hidden>
+        <h2 data-testid="card-conflict-title">复核依据已失效</h2>
+        <p id="conflictText" data-testid="card-conflict-conclusion"></p>
+        <p class="orig">原检测编号：<b id="conflictOriginalNo" data-testid="card-original-no"></b>　当前状态：<b id="conflictStatus" data-testid="card-source-status"></b></p>
+      </section>
+
+      <section class="card" id="card" data-testid="handover-card" hidden>
+        <dl class="fields">
+          <div class="field">
+            <dt>复核编号</dt>
+            <dd><span id="fReviewNo" data-testid="card-review-no"></span><button class="btn small" id="copyReview" type="button" data-testid="card-copy-review">复制复核编号</button></dd>
+          </div>
+          <div class="field">
+            <dt>检测编号</dt>
+            <dd id="fOriginalNo" data-testid="card-detection-no"></dd>
+          </div>
+          <div class="field">
+            <dt>检测方式</dt>
+            <dd id="fMethod" data-testid="card-method"></dd>
+          </div>
+          <div class="field">
+            <dt>浓度读数</dt>
+            <dd id="fReading" data-testid="card-reading"></dd>
+          </div>
+          <div class="field">
+            <dt>检测时刻</dt>
+            <dd id="fTime" data-testid="card-time"></dd>
+          </div>
+          <div class="field">
+            <dt>确认状态</dt>
+            <dd><span class="status-chip" id="fStatus" data-testid="card-status"></span></dd>
+          </div>
+        </dl>
+        <div class="actions">
+          <button class="btn" id="recheck" type="button" data-testid="card-recheck">重新核对原检测状态</button>
+          <a class="btn primary" id="registerLink" data-testid="card-register-finding" href="/finding">前往隐患记录登记复核</a>
+        </div>
+        <p class="foot">摘录交付时间：<span id="fDeliveredAt"></span>　·　本卡只供班组核对，登记结果以隐患记录中的真实提交为准。</p>
+      </section>
+
+      <section class="empty" id="empty" data-testid="card-empty" hidden>
+        <h2>暂无已交付的北站检测摘录</h2>
+        <p>请在泄漏检测工作台核对北站检测原件后，执行「交付交班卡」生成可单独交付的复核摘录，再打开本卡。</p>
+        <a class="btn primary" href="/leak">前往泄漏检测工作台</a>
+      </section>
+    </main>
+    <script type="module" src="./handover.js"></script>
+  </body>
+</html>

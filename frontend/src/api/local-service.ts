@@ -2,6 +2,8 @@ import { MODULE_BY_KEY } from '@/data/modules'
 import { allRows, listRows, resetRows, saveRows } from '@/data/local-store'
 import type { ActionResult, EntryRow, ModuleMeta, OverviewResult, PageResult } from '@/data/types'
 import { domainFor } from '@/domain'
+import { toReviewSnapshot, type LeakExcerpt } from '@/domain/handover'
+import { markReviewSubmitted, recordReviewUse, reviewConflictMessage } from '@/data/handover-store'
 
 // 会写进数据的「往回走」动作：命中就把这条记录标成异常态，看板上能一眼看出来。
 const NEGATIVE_ACTIONS = ['撤回', '撤销', '作废', '拒绝', '驳回', '停用', '忽略', '下线', '回滚']
@@ -29,7 +31,15 @@ export function listEntries(key: string, filters: Record<string, string> = {}): 
   return { items: matched, total: matched.length, page: 1, size: matched.length }
 }
 
-export function createEntry(key: string, values: Record<string, string>): ActionResult {
+export type ReviewContext = {
+  excerpt: LeakExcerpt
+}
+
+export function createEntry(
+  key: string,
+  values: Record<string, string>,
+  review?: ReviewContext,
+): ActionResult {
   const meta = moduleMeta(key)
   const missing = domainFor(key).validate(values)
   if (missing.length) {
@@ -43,6 +53,20 @@ export function createEntry(key: string, values: Record<string, string>): Action
     status: meta.statuses[0],
     pending: true,
     abnormal: false,
+  }
+  // 隐患记录引用交班卡复核编号时，把当时使用的摘录快照冻在这条记录上，
+  // 并在复核登记历史里留痕；之后原检测撤回或换版本都不冒充这次摘录。
+  if (key === 'finding' && review) {
+    const registeredAt = new Date().toISOString()
+    entry.reviewRef = review.excerpt.reviewNo
+    entry.reviewSnapshot = toReviewSnapshot(review.excerpt, registeredAt)
+    recordReviewUse({
+      reviewNo: review.excerpt.reviewNo,
+      findingId: id,
+      findingNo: String(values['登记编号']?.trim() || review.excerpt.reviewNo),
+      excerpt: review.excerpt,
+      registeredAt,
+    })
   }
   saveRows(key, [...rows, entry])
   return { ok: true, message: `${meta.entity}已登记` }
@@ -66,6 +90,14 @@ export function runAction(key: string, id: number, action: string): ActionResult
       return { ok: false, message: hold.message }
     }
   }
+  // 隐患复核引用了泄漏检测交班卡：真实提交（进入待确认）前核对原检测当前状态。
+  // 原检测在另一窗口被撤回/消失时，这里拦下流转并给出含原编号的冲突结论。
+  if (key === 'finding' && rows[index].reviewRef && (action === '提交确认' || action === '上报隐患')) {
+    const conflict = reviewConflictMessage(String(rows[index].reviewRef))
+    if (conflict) {
+      return { ok: false, message: conflict }
+    }
+  }
   const lastStatus = meta.statuses[meta.statuses.length - 1]
   const updated: EntryRow = {
     ...rows[index],
@@ -76,6 +108,9 @@ export function runAction(key: string, id: number, action: string): ActionResult
   const next = [...rows]
   next[index] = updated
   saveRows(key, next)
+  if (key === 'finding' && updated.reviewRef && target === '待确认') {
+    markReviewSubmitted(id, target)
+  }
   return { ok: true, message: `${meta.entity}已${action}，当前状态「${target}」` }
 }
 

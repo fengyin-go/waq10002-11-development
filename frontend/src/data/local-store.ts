@@ -57,3 +57,19 @@ export function resetRows(key: string): EntryRow[] {
 export function storageKey(): string {
   return STORAGE_KEY
 }
+
+// 跨窗口冲突核对时绕过内存缓存，直接读磁盘上的最新台账。
+export function readFreshRows(key: string): EntryRow[] {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY)
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, EntryRow[]>
+        if (Array.isArray(parsed[key])) return parsed[key]
+      }
+    } catch {
+      // 落到内存缓存/种子数据
+    }
+  }
+  return listRows(key)
+}

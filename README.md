@@ -70,3 +70,15 @@ npm run build
 - 状态流转由 `local-service.ts` 统一落盘，模块级字段校验和动作规则在
   `frontend/src/domain/<模块>.ts`，共享页面不写业务判断。
 - 想回到初始数据：清掉浏览器里 `pipeline-patrol:entries` 这一项，或调用 `resetModule(模块)`。
+
+## 泄漏检测只读交班卡（复核摘录）
+
+面向接班人的**可单独交付的有限摘录**，与完整工作台台账分离：
+
+- 卡片入口：`/handover.html?station=北站`（也接受 `station=bei / BZ / north` 等写法，或 `?review=<复核编号>` 直开）；干净地址 `/handover` 会进入同一张卡。工作台泄漏检测页头部有「打开北站只读交班卡」，每行有「交付交班卡」，左侧导航有「泄漏交班卡（只读）」，首页静态入口条也有链接。
+- 卡片只展示该次已交付检测的**复核编号、检测编号、检测方式、浓度读数、检测时刻、确认状态**；不渲染原始附注、负责人等个人信息，也不包含其他站点行。卡片没有任何确认/撤回/编辑控件，只读且不写 `pipeline-patrol:entries`。
+- 交付动作（泄漏检测行的「交付交班卡」）把白名单快照写入 `pipeline-patrol:leak-handover`，复核编号形如 `FH-BZ-YYYYMMDD-001`；同一原件内容未变时重复交付编号不变。
+- 接班人从卡片「前往隐患记录登记复核」进入 `/finding?review=<复核编号>`，复核编号预填到「登记编号」；登记后是**草稿**，在隐患行执行「提交确认」真实提交后才变为「待确认」。登记时引用的摘录会冻结到隐患行 `reviewSnapshot` 并写入 `pipeline-patrol:review-records`，之后原检测撤回或重新交付都不覆盖当时摘录，隐患行可用「查看当时摘录」回看。
+- 冲突核对：卡片每次加载、收到跨窗口 `storage` 事件、页面重新可见或点击「重新核对」时，会用台账最新状态核对原检测；原检测在另一窗口被撤回（或原单消失）时，卡片显示「复核依据已失效」结论与原检测编号。隐患提交「提交确认/上报隐患」前也做同样核对，冲突时拦截流转并返回含原编号的中文结论，记录保持草稿。
+- 体积约束：卡片是 `public/handover.html` + `public/handover.js` 的零依赖原生页面（不加载 Vue 工作台包）。可读主源在 `frontend/card/handover.js`，`npm run build:card` 用 esbuild 压缩到 `public/handover.js`（`npm run build` 的 `prebuild` 会自动执行，并在校验超过 8192 字节时失败）；当前产物同源 JS 解码体积约 6.5 KB。
+- 领域规则与单测：`frontend/src/domain/handover.ts`、`frontend/src/data/handover-store.ts`、`frontend/tests/handover.test.ts`（`npm test` 全部通过）。端到端叙事验收脚本在仓外 `acceptance/e2e_narrative.py`（Playwright + 系统 Chromium，65 项断言）。

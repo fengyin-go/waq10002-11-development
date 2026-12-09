@@ -253,3 +253,8 @@ h2 {
 }
 .status-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
 .legend-item { background: #eef2f7; border-radius: 999px; padding: 2px 10px; }
+
+/* index.html 里 #app 之外的静态入口条（路线图册、只读交班卡） */
+.static-nav { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; padding: 9px 20px; background: #173c32; font-size: 13px; }
+.static-nav a { color: #d5e4db; text-decoration: none; }
+.static-nav a:hover { color: #fff; text-decoration: underline; }
